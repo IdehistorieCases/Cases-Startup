@@ -25,6 +25,20 @@ cd D:\projects\Cases-Startup
 
 On the dashboard's first visit, open http://127.0.0.1:8765 and create its local administrator account. Setup checks out the latest `main` branch of each source repository, writes ignored `.env` files under Cases-AI and Cases-Backend, and creates independent gateway, bridge, and database credentials. Secrets stay outside this repository and are never printed. Existing valid secrets are preserved. If the gateway and backend client tokens disagree, setup stops without rotating either token.
 
+## Local Codex executable
+
+For a native Windows Codex installation, create `cases.local.json` beside `cases.ps1`. This ignored file holds machine-specific settings and is not copied by Git. Set `codexExecutable` to the full path of the native `codex.exe`, for example:
+
+~~~json
+{
+  "codexExecutable": "C:\\path\\to\\codex.exe"
+}
+~~~
+
+The launcher validates the path and passes it to the bridge for the child process. Without this setting it uses the existing PATH/npm discovery. If the executable moves after an update, edit the local file before restarting.
+
+An optional `aiBranch` selects a local Cases-AI branch for normal startup. Explicit branch arguments take precedence, and `-Locked` uses the revisions in `repos.lock.json`. A local-only branch is used without an origin update when no matching remote branch exists. Push it separately if other machines need it.
+
 ## Start the game
 
 ~~~powershell

@@ -20,6 +20,12 @@ $script:StartupRoot = $PSScriptRoot
 $script:ProjectRoot = [System.IO.Path]::GetFullPath($ProjectRoot)
 $script:Lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'repos.lock.json') -Raw | ConvertFrom-Json
 $script:SelectedBranches = @{}
+$script:LocalConfig = $null
+$localConfigPath = Join-Path $PSScriptRoot 'cases.local.json'
+if (Test-Path -LiteralPath $localConfigPath) {
+    $script:LocalConfig = Get-Content -LiteralPath $localConfigPath -Raw | ConvertFrom-Json
+}
+
 $script:AI = Join-Path $script:ProjectRoot 'Cases-AI'
 $script:Backend = Join-Path $script:ProjectRoot 'Cases-Backend'
 $script:GUI = Join-Path $script:ProjectRoot 'Cases-GUI'
@@ -81,6 +87,10 @@ function Get-SelectedBranch {
         'Cases-Backend' { if ($script:BackendRef) { $selected = $script:BackendRef } }
         'Cases-GUI' { if ($script:GUIRef) { $selected = $script:GUIRef } }
     }
+    if (-not $selected -and $RepositoryLock.name -eq 'Cases-AI' -and $script:LocalConfig -and
+        $script:LocalConfig.PSObject.Properties.Name -contains 'aiBranch') {
+        $selected = [string]$script:LocalConfig.aiBranch
+    }
     if (-not $selected) { $selected = $script:Lock.defaultBranch }
     $selected = $selected.Trim()
     if ($selected.StartsWith('refs/heads/')) { $selected = $selected.Substring('refs/heads/'.Length) }
@@ -114,8 +124,14 @@ function Ensure-BranchRepository {
     $localRef = "refs/heads/$Branch"
     $remoteRef = "refs/remotes/origin/$Branch"
     $fetchSpec = '+refs/heads/{0}:{1}' -f $Branch, $remoteRef
-    $fetchOutput = & git -C $path fetch origin $fetchSpec 2>&1
-    $hasRemoteBranch = $LASTEXITCODE -eq 0
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $fetchOutput = & git -C $path fetch origin $fetchSpec 2>&1
+        $hasRemoteBranch = $LASTEXITCODE -eq 0
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
     $null = & git -C $path show-ref --verify --quiet $localRef
     $hasLocalBranch = $LASTEXITCODE -eq 0
     if (-not $hasRemoteBranch -and -not $hasLocalBranch) {
@@ -336,38 +352,53 @@ function Start-LunaBridge {
         Write-Host "Using loopback bridge port $port because the configured port was occupied."
     }
     $python = Get-Command python -ErrorAction Stop
-    $codexCommand = Get-Command codex -ErrorAction SilentlyContinue
-    if (-not $codexCommand) {
-        $npmCommand = Get-Command npm -ErrorAction SilentlyContinue
-        if ($npmCommand) {
-            $npmPrefixOutput = & $npmCommand.Source prefix -g 2>$null
-            if ($LASTEXITCODE -eq 0 -and $npmPrefixOutput) {
-                $npmPrefix = [string]($npmPrefixOutput | Select-Object -Last 1)
-                $npmPrefix = $npmPrefix.Trim()
-                if ($npmPrefix -and (Test-Path -LiteralPath (Join-Path $npmPrefix 'codex.cmd'))) {
-                    $env:PATH = "$npmPrefix;$env:PATH"
-                    $codexCommand = Get-Command codex -ErrorAction SilentlyContinue
+    $codexExecutable = $null
+    if ($script:LocalConfig -and $script:LocalConfig.PSObject.Properties.Name -contains 'codexExecutable') {
+        $codexExecutable = [string]$script:LocalConfig.codexExecutable
+        if (-not (Test-Path -LiteralPath $codexExecutable -PathType Leaf) -or
+            [System.IO.Path]::GetExtension($codexExecutable) -ne '.exe') {
+            throw "Configured native Codex executable was not found or is not an .exe: $codexExecutable"
+        }
+    }
+    if (-not $codexExecutable) {
+        $codexCommand = Get-Command codex -ErrorAction SilentlyContinue
+        if (-not $codexCommand) {
+            $npmCommand = Get-Command npm -ErrorAction SilentlyContinue
+            if ($npmCommand) {
+                $npmPrefixOutput = & $npmCommand.Source prefix -g 2>$null
+                if ($LASTEXITCODE -eq 0 -and $npmPrefixOutput) {
+                    $npmPrefix = [string]($npmPrefixOutput | Select-Object -Last 1)
+                    $npmPrefix = $npmPrefix.Trim()
+                    if ($npmPrefix -and (Test-Path -LiteralPath (Join-Path $npmPrefix 'codex.cmd'))) {
+                        $env:PATH = "$npmPrefix;$env:PATH"
+                        $codexCommand = Get-Command codex -ErrorAction SilentlyContinue
+                    }
                 }
             }
         }
-    }
-    if (-not $codexCommand) {
-        throw "Codex CLI not found on PATH or in npm's global prefix. Install it with 'npm install -g @openai/codex' and sign in with ChatGPT."
+        if (-not $codexCommand) {
+            throw "Codex CLI not found on PATH or in npm's global prefix. Install it with 'npm install -g @openai/codex' and sign in with ChatGPT."
+        }
     }
     $logs = Join-Path $script:StateRoot 'logs'
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
     $oldHost = $env:LOCALAI_CODEX_BRIDGE_HOST
     $oldPort = $env:LOCALAI_CODEX_BRIDGE_PORT
     $oldToken = $env:LOCALAI_CODEX_BRIDGE_TOKEN
+    $oldCommand = $env:LOCALAI_CODEX_COMMAND_JSON
     try {
         $env:LOCALAI_CODEX_BRIDGE_HOST = '127.0.0.1'
         $env:LOCALAI_CODEX_BRIDGE_PORT = "$port"
         $env:LOCALAI_CODEX_BRIDGE_TOKEN = $token
+        if ($codexExecutable) {
+            $env:LOCALAI_CODEX_COMMAND_JSON = ConvertTo-Json -InputObject @($codexExecutable) -Compress
+        }
         $process = Start-Process -FilePath $python.Source -ArgumentList ('"' + $bridgeScript + '"') -WorkingDirectory $script:AI -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logs 'codex-bridge.stdout.log') -RedirectStandardError (Join-Path $logs 'codex-bridge.stderr.log') -PassThru
     } finally {
         $env:LOCALAI_CODEX_BRIDGE_HOST = $oldHost
         $env:LOCALAI_CODEX_BRIDGE_PORT = $oldPort
         $env:LOCALAI_CODEX_BRIDGE_TOKEN = $oldToken
+        $env:LOCALAI_CODEX_COMMAND_JSON = $oldCommand
     }
     Save-ProcessRecord $script:BridgeState $process $python.Source $bridgeScript
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
