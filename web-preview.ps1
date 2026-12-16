@@ -11,7 +11,7 @@ $RuntimeRoot = Join-Path $PreviewRoot "runtime"
 $SettingsPath = Join-Path $StartupRoot ".env.web-preview"
 $ServerScript = Join-Path $StartupRoot "web_preview_server.py"
 $GuiProject = "D:\projects\Cases-GUI\godot"
-$GodotPath = "D:\tools\Godot-4.7.2\Godot_v4.7.2-stable_win64.exe"
+$GodotPath = "D:\tools\Godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe"
 $TaskName = "CASES Web Preview"
 $PreviewPort = 8767
 
