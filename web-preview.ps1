@@ -10,7 +10,10 @@ $PublicRoot = Join-Path $PreviewRoot "public"
 $RuntimeRoot = Join-Path $PreviewRoot "runtime"
 $SettingsPath = Join-Path $StartupRoot ".env.web-preview"
 $ServerScript = Join-Path $StartupRoot "web_preview_server.py"
-$GuiProject = "D:\projects\Cases-GUI\godot"
+$GuiProject = [Environment]::GetEnvironmentVariable('CASES_GUI_GODOT_PROJECT', 'User')
+if ([string]::IsNullOrWhiteSpace($GuiProject)) { $GuiProject = $env:CASES_GUI_GODOT_PROJECT }
+if ([string]::IsNullOrWhiteSpace($GuiProject)) { $GuiProject = 'D:\projects\Cases-GUI\godot' }
+$GuiProject = [System.IO.Path]::GetFullPath($GuiProject)
 $GodotPath = "D:\tools\Godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe"
 $TaskName = "CASES Web Preview"
 $PreviewPort = 8767
@@ -66,8 +69,30 @@ function Start-Preview {
     if (-not $ready) { throw "Cases-Backend did not become ready on 127.0.0.1:18082." }
 
     New-Item -ItemType Directory -Force -Path $PublicRoot | Out-Null
-    & $GodotPath --headless --path $GuiProject --export-release "Web" (Join-Path $PublicRoot "index.html")
+    $buildId = $null
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        $revision = & $git.Source -C (Split-Path -Parent $GuiProject) rev-parse --short=12 HEAD 2>$null
+        if ($LASTEXITCODE -eq 0) { $buildId = ([string]$revision).Trim() }
+    }
+    if ([string]::IsNullOrWhiteSpace($buildId)) { $buildId = Get-Date -Format 'yyyyMMddHHmmss' }
+    $buildName = "cases-$buildId"
+    $buildDirectory = Join-Path (Join-Path $PreviewRoot 'deployments') $buildId
+    New-Item -ItemType Directory -Force -Path $buildDirectory | Out-Null
+    $buildHtml = Join-Path $buildDirectory "$buildName.html"
+    & $GodotPath --headless --path $GuiProject --export-release 'Web' $buildHtml
     if ($LASTEXITCODE -ne 0) { throw "Godot web export failed with exit code $LASTEXITCODE." }
+    foreach ($extension in @('html', 'js', 'pck', 'wasm', 'png', 'audio.worklet.js', 'audio.position.worklet.js')) {
+        $asset = Join-Path $buildDirectory "$buildName.$extension"
+        if (-not (Test-Path -LiteralPath $asset -PathType Leaf) -or (Get-Item -LiteralPath $asset).Length -le 0) {
+            throw "Godot web export file is missing or empty: $asset"
+        }
+    }
+    Get-ChildItem -LiteralPath $buildDirectory -File | Where-Object { $_.Name -ne "$buildName.html" } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $PublicRoot -Force
+    }
+    Copy-Item -LiteralPath $buildHtml -Destination (Join-Path $PublicRoot 'index.html') -Force
+    Write-PreviewLog "Published GUI build $buildId from $GuiProject."
 
     if (Test-TcpPort $PreviewPort) {
         $pidFile = Join-Path $RuntimeRoot "web-preview.pid"
