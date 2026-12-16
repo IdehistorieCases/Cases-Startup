@@ -5,20 +5,20 @@
     {
       "name": "Cases-AI",
       "url": "https://github.com/IdehistorieCases/Cases-AI.git",
-      "ref": "refs/heads/codex/luna-primary-startup",
-      "commit": "8121071f49f4dbdfc0b7324d4814d2ce5ddb69a7"
+      "ref": "refs/heads/codex/bridge-timeout-windows-20261216",
+      "commit": "3cf508b421b1d3d0632948d3c38b18a36b4088c4"
     },
     {
       "name": "Cases-Backend",
       "url": "https://github.com/IdehistorieCases/Cases-Backend.git",
-      "ref": "refs/heads/main",
-      "commit": "d97e4d1c0b45d84ccc7431a7be9ab62e9f45eadc"
+      "ref": "refs/heads/codex/educational-dialogue-20261216",
+      "commit": "b76da3d833cd95e188e2d02e4a0bc3972e06ffe9"
     },
     {
       "name": "Cases-GUI",
       "url": "https://github.com/IdehistorieCases/Cases-GUI.git",
-      "ref": "refs/heads/main",
-      "commit": "6636ab2c599a12217b00650f411b42624bb38399"
+      "ref": "refs/heads/codex/educational-dialogue-20261216",
+      "commit": "60d8a5d93f5dd08f53ce7d154706919c3ca5ff13"
     }
   ]
 }
