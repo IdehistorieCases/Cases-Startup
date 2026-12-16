@@ -263,6 +263,18 @@ function Initialize-PrivateConfiguration {
     Set-EnvValue $backendEnv 'LUNA_MODEL_ID' 'gpt-6-luna'
 }
 
+function Initialize-RuntimeCheckouts {
+    # A configured machine can run its existing checkouts without switching branches.
+    if ($script:LocalConfig -and
+        $script:LocalConfig.PSObject.Properties.Name -contains 'useCurrentCheckouts' -and
+        $script:LocalConfig.useCurrentCheckouts -eq $true -and
+        -not ($Locked -or $Branch -or $AIRef -or $BackendRef -or $GUIRef)) {
+        Write-Host 'Using the configured current checkouts for startup.'
+        return
+    }
+    Setup-Project
+}
+
 function Setup-Project {
     New-Item -ItemType Directory -Path $script:ProjectRoot -Force | Out-Null
     if ($Locked) {
@@ -547,11 +559,14 @@ function Start-GUI {
             return
         }
     }
-    $guiProject = Join-Path $script:GUI 'godot'
+    $guiProject = [Environment]::GetEnvironmentVariable('CASES_GUI_GODOT_PROJECT', 'User')
+    if ([string]::IsNullOrWhiteSpace($guiProject)) { $guiProject = $env:CASES_GUI_GODOT_PROJECT }
+    if ([string]::IsNullOrWhiteSpace($guiProject)) { $guiProject = Join-Path $script:GUI 'godot' }
+    $guiProject = [System.IO.Path]::GetFullPath($guiProject)
     $oldApiUrl = $env:CASES_API_BASE_URL
     try {
         $env:CASES_API_BASE_URL = $script:BackendUrl
-        $process = Start-Process -FilePath $GodotPath -ArgumentList @('--path', $guiProject) -WorkingDirectory $script:GUI -PassThru
+        $process = Start-Process -FilePath $GodotPath -ArgumentList @('--path', $guiProject) -WorkingDirectory $guiProject -PassThru
     } finally {
         $env:CASES_API_BASE_URL = $oldApiUrl
     }
@@ -712,10 +727,10 @@ function Show-Branches {
 
 switch ($Action) {
     'setup' { Setup-Project }
-    'start' { Setup-Project; Start-FullStack }
-    'start-models' { Setup-Project; Start-Models }
-    'start-backend' { Setup-Project; Start-Backend }
-    'start-gui' { Setup-Project; Start-GUI }
+    'start' { Initialize-RuntimeCheckouts; Start-FullStack }
+    'start-models' { Initialize-RuntimeCheckouts; Start-Models }
+    'start-backend' { Initialize-RuntimeCheckouts; Start-Backend }
+    'start-gui' { Initialize-RuntimeCheckouts; Start-GUI }
     'install-dashboard' { Setup-Project; Install-Dashboard }
     'status' { Show-Status }
     'branches' { Show-Branches }
